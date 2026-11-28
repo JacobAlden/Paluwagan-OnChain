@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paluwagan On-Chain</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@14.2.0/dist/stellar-sdk.min.js"></script>
+<style>
+  :root { --sea:#e6f0ec; --ink:#10302a; --mango:#f0a000; --paper:#fbfdfc; --line:#b9d0c8; --bad:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--sea); color:var(--ink); font:16px/1.5 "Bricolage Grotesque",system-ui,sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:clamp(2.2rem,6vw,3.6rem); line-height:1; margin:0 0 8px; font-weight:800; letter-spacing:-0.02em; }
+  .sub { max-width:56ch; margin:0 0 28px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  @media (max-width:760px){ .grid{grid-template-columns:1fr;} }
+  section { background:var(--paper); border:2px solid var(--ink); border-radius:6px; padding:18px; }
+  h2 { font-size:1.1rem; margin:0 0 12px; }
+  label { display:block; font-size:.9rem; margin:10px 0 4px; font-weight:600; }
+  input, select { width:100%; padding:9px; border:2px solid var(--line); border-radius:4px; font:inherit; background:#fff; }
+  input:focus, select:focus, button:focus-visible { outline:3px solid var(--mango); outline-offset:1px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  button { padding:10px 16px; border:2px solid var(--ink); border-radius:4px; background:var(--paper); color:var(--ink); font:inherit; font-weight:600; cursor:pointer; }
+  button.main { background:var(--mango); }
+  button:disabled { opacity:.5; cursor:wait; }
+  .circle { display:flex; flex-wrap:wrap; gap:12px; margin:8px 0 4px; min-height:70px; }
+  .seat { border:2px solid var(--ink); border-radius:50px; padding:10px 18px; background:#fff; min-width:120px; text-align:center; }
+  .seat.now { background:var(--mango); }
+  .seat.done { opacity:.55; text-decoration:line-through; }
+  .seat small { display:block; font-weight:400; }
+  #log { background:var(--ink); color:#e8f5ef; padding:14px; border-radius:6px; min-height:140px; max-height:300px; overflow:auto; white-space:pre-wrap; word-break:break-all; font:13px/1.5 ui-monospace,Consolas,monospace; margin-top:20px; }
+  .warn { border-left:6px solid var(--bad); padding:6px 12px; margin:0 0 16px; background:#fff; font-size:.9rem; }
+  .full { grid-column:1/-1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Paluwagan On-Chain</h1>
+  <p class="sub">A savings circle where the smart contract, not one trusted person, holds the pot. Everyone pays each round, and the contract pays the full pot to that round's member.</p>
+  <p class="warn">Testnet demo only. The secret keys you paste stay in this page's memory and are never saved. Never paste a real wallet key, and never commit keys to GitHub.</p>
+
+  <div class="grid">
+    <section class="full">
+      <h2>1. Demo accounts</h2>
+      <p style="margin:0 0 6px">In Command Prompt run <code>stellar keys show alice</code> (then bob, carol) and paste each secret key (starts with S).</p>
+      <div class="grid" style="grid-template-columns:repeat(3,1fr)">
+        <div><label for="k-alice">alice secret</label><input id="k-alice" type="password" autocomplete="off"></div>
+        <div><label for="k-bob">bob secret</label><input id="k-bob" type="password" autocomplete="off"></div>
+        <div><label for="k-carol">carol secret</label><input id="k-carol" type="password" autocomplete="off"></div>
+      </div>
+      <label for="cid">Contract ID (deploy a fresh one for each demo)</label>
+      <input id="cid" value="CD32S754OZPDOR6J35575OIUBB2QLHBFON3MSEKPXAUIK5UBKIOJP26L">
+      <label for="tok">Token ID (native XLM on testnet)</label>
+      <input id="tok" value="CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC">
+    </section>
+
+    <section>
+      <h2>2. Act as</h2>
+      <label for="who">Member</label>
+      <select id="who"><option>alice</option><option>bob</option><option>carol</option></select>
+      <div class="grid" style="grid-template-columns:1fr 1fr">
+        <div><label for="amt">XLM per round</label><input id="amt" type="number" value="1" min="1"></div>
+        <div><label for="max">Members</label><input id="max" type="number" value="3" min="2" max="10"></div>
+      </div>
+      <div class="row">
+        <button class="main" data-act="create">Create circle</button>
+        <button data-act="join">Join</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Each round</h2>
+      <p style="margin:0">The selected member pays 1 round. When all have paid, anyone can trigger the payout.</p>
+      <div class="row">
+        <button class="main" data-act="contribute">Contribute</button>
+        <button class="main" data-act="payout">Pay out</button>
+        <button data-act="status">Refresh status</button>
+      </div>
+    </section>
+
+    <section class="full">
+      <h2 id="roundtitle">Circle</h2>
+      <div class="circle" id="circle"><span>No circle loaded. Click Refresh status.</span></div>
+    </section>
+  </div>
+
+  <div id="log" role="log" aria-live="polite">Ready.</div>
+</main>
+
+<script>
+const { Keypair, Contract, TransactionBuilder, Networks, Address, nativeToScVal, scValToNative, rpc } = StellarSdk;
+const server = new rpc.Server("https://soroban-testnet.stellar.org");
+const $ = id => document.getElementById(id);
+const NAMES = ["alice", "bob", "carol"];
+const logEl = $("log");
+const log = m => { logEl.textContent += "\n" + m; logEl.scrollTop = logEl.scrollHeight; };
+const show = v => JSON.stringify(v, (k, x) => typeof x === "bigint" ? x.toString() : x, 2);
+
+function keypair(name) {
+  const s = $("k-" + name).value.trim();
+  if (!s.startsWith("S")) throw new Error("Paste the secret key for " + name + " first.");
+  return Keypair.fromSecret(s);
+}
+
+async function invoke(method, args, name, readOnly) {
+  const kp = keypair(name);
+  const account = await server.getAccount(kp.publicKey());
+  let tx = new TransactionBuilder(account, { fee: "1000000", networkPassphrase: Networks.TESTNET })
+    .addOperation(new Contract($("cid").value.trim()).call(method, ...args))
+    .setTimeout(60).build();
+  if (readOnly) {
+    const sim = await server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+    return scValToNative(sim.result.retval);
+  }
+  tx = await server.prepareTransaction(tx);
+  tx.sign(kp);
+  const sent = await server.sendTransaction(tx);
+  if (sent.status === "ERROR") throw new Error("Send failed: " + show(sent.errorResult));
+  let res;
+  do { await new Promise(r => setTimeout(r, 1500)); res = await server.getTransaction(sent.hash); }
+  while (res.status === "NOT_FOUND");
+  if (res.status !== "SUCCESS") throw new Error("Transaction failed (see explorer): " + sent.hash);
+  log("Explorer: https://stellar.expert/explorer/testnet/tx/" + sent.hash);
+  return res.returnValue ? scValToNative(res.returnValue) : null;
+}
+
+const addr = name => new Address(keypair(name).publicKey()).toScVal();
+
+const actions = {
+  create: async who => invoke("create", [
+    addr(who), new Address($("tok").value.trim()).toScVal(),
+    nativeToScVal(BigInt(Math.round($("amt").value * 1e7)), { type: "i128" }),
+    nativeToScVal(Number($("max").value), { type: "u32" })], who),
+  join: async who => invoke("join", [addr(who)], who),
+  contribute: async who => invoke("contribute", [addr(who)], who),
+  payout: async who => invoke("payout", [], who),
+  status: async who => invoke("status", [], who, true),
+};
+
+function nameOf(pub) {
+  for (const n of NAMES) { try { if (keypair(n).publicKey() === pub) return n; } catch (e) {} }
+  return pub.slice(0, 4) + "…" + pub.slice(-4);
+}
+
+function drawCircle(s) {
+  const c = $("circle"); c.textContent = "";
+  $("roundtitle").textContent = s.completed ? "Circle complete" :
+    "Round " + (Number(s.round) + 1) + " of " + s.max_members + ": pot goes to " + nameOf(s.members[Number(s.round)] || "?");
+  const seats = Number(s.max_members);
+  for (let i = 0; i < seats; i++) {
+    const d = document.createElement("div");
+    const m = s.members[i];
+    d.className = "seat" + (i === Number(s.round) && !s.completed ? " now" : "") + (i < Number(s.round) ? " done" : "");
+    d.textContent = m ? nameOf(m) : "empty seat";
+    if (m) { const sm = document.createElement("small"); sm.textContent = s.paid.includes(m) ? "paid this round" : "not paid yet"; d.appendChild(sm); }
+    c.appendChild(d);
+  }
+}
+
+document.querySelectorAll("button[data-act]").forEach(b => b.addEventListener("click", async () => {
+  const act = b.dataset.act, who = $("who").value;
+  b.disabled = true;
+  try {
+    log("> " + act + " as " + who + "...");
+    const r = await actions[act](who);
+    log("Done: " + act);
+    if (act !== "status") { try { drawCircle(await actions.status(who)); } catch (e) {} }
+    else { log(show(r)); drawCircle(r); }
+  } catch (e) { log("Error: " + (e.message || e)); }
+  b.disabled = false;
+}));
+</script>
+</body>
+</html>
